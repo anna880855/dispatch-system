@@ -12,6 +12,13 @@ export async function fbGet(path) {
   }
 }
 
+// 讀取失敗時丟出錯誤（用於必須拿到最新值的情境，例如輪派進度）
+export async function fbGetStrict(path) {
+  const r = await fetch(`${FB_URL}/${path}.json`, { cache: 'no-store' });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return await r.json();
+}
+
 export async function fbSet(path, val) {
   try {
     const r = await fetch(`${FB_URL}/${path}.json`, {

@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useApp } from '../AppContext';
 import { REGIONS, ROTATING_CODES } from '../utils/helpers';
 import { Card, PageHeader, Tab, Badge, C } from '../components/UI';
 
 export default function RotationOrder() {
-  const { currentUser, units, rotationIndex } = useApp();
+  const { currentUser, units, rotationIndex, fetchRotationState } = useApp();
+  // 開啟此頁時先讀取最新輪派進度
+  useEffect(() => { fetchRotationState().catch(() => {}); }, []);
   const isAdmin = currentUser?.role === 'admin';
   const lockedRegion = !isAdmin && currentUser?.region ? currentUser.region : null;
   const [region, setRegion] = useState(lockedRegion || '三重');
