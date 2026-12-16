@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useApp } from '../AppContext';
 import { today, daysBetween, getMonth, getManagerName, REGIONS, ROTATING_CODES, CODE_TYPES, genId, getCaseYear, getSheetUrl, isClosedCase } from '../utils/helpers';
 import { Card, PageHeader, Tab, FormField, Input, Select, BtnPrimary, BtnSecondary, BtnSmall, Alert, Badge, C } from '../components/UI';
@@ -224,7 +224,9 @@ function RotatingTab() {
 }
 
 function RotationStatusTab() {
-  const { units, rotationIndex, setRotIndex } = useApp();
+  const { units, rotationIndex, setRotIndex, advanceRotation, fetchRotationIndex } = useApp();
+  // 開啟此頁時先讀取最新輪派進度
+  useEffect(() => { fetchRotationIndex().catch(() => {}); }, []);
   const rows = REGIONS.flatMap(r => ROTATING_CODES.map(c => {
     const list = units.rotating?.[r]?.[c] || [];
     if (!list.length) return null;
@@ -252,9 +254,15 @@ function RotationStatusTab() {
                 <td style={{ padding: '10px 14px', fontSize: 12, color: C.muted }}>{r.idx} / {r.total}</td>
                 <td style={{ padding: '10px 14px' }}>
                   <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <BtnSmall style={{ fontSize: 11 }} onClick={() => setRotIndex(r.key, r.idx % r.total)}>跳過 ▶</BtnSmall>
+                    <BtnSmall style={{ fontSize: 11 }} onClick={() => advanceRotation(r.region, r.code).catch(() => alert('無法讀取最新輪派進度，請確認網路後再試'))}>跳過 ▶</BtnSmall>
                     <BtnSmall style={{ fontSize: 11, color: C.alert, background: C.alertL, border: 'none' }} onClick={() => { if (window.confirm('重設回第1號？')) setRotIndex(r.key, 0); }}>重設 ↺</BtnSmall>
-                    <input type="number" min="1" max={r.total} defaultValue={r.idx} onBlur={e => setRotIndex(r.key, Math.max(0, Math.min(parseInt(e.target.value) - 1 || 0, r.total - 1)))}
+                    <input key={`${r.key}_${r.idx}`} type="number" min="1" max={r.total} defaultValue={r.idx}
+                      onBlur={e => {
+                        // 只有實際改了數字才寫入，避免點一下就把進度蓋回舊值
+                        const v = parseInt(e.target.value);
+                        if (!v || v === r.idx) { e.target.value = r.idx; return; }
+                        setRotIndex(r.key, Math.max(0, Math.min(v - 1, r.total - 1)));
+                      }}
                       style={{ width: 54, padding: '4px 6px', borderRadius: 6, border: `1px solid ${C.border}`, fontSize: 11, textAlign: 'center', fontFamily: 'inherit' }} />
                   </div>
                 </td>

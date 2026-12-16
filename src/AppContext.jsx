@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect } from 'react';
-import { fbGet, fbSet, fbUpdate, fbRemove, fbPing, objToArr, arrToObj } from './utils/firebase';
+import { fbGet, fbGetStrict, fbSet, fbUpdate, fbRemove, fbPing, objToArr, arrToObj } from './utils/firebase';
 import { genId, today, daysBetween, getMonth, getManagerName, getCaseYear, getSheetUrl, isClosedCase, DEFAULT_HOLIDAYS, setHolidayDates } from './utils/helpers';
 import { DEFAULT_ROTATING, DEFAULT_NON_ROTATING, DEFAULT_ROTATION_INDEX } from './data/units';
 
@@ -128,6 +128,7 @@ export function AppProvider({ children }) {
     if (ok) {
       const fbCases = await fbGet('cases');
       if (fbCases) setCases(objToArr(fbCases));
+      try { await fetchRotationIndex(); } catch (e) { /* 下次輪詢再試 */ }
     }
     flushSyncQueue();
   }
@@ -289,12 +290,21 @@ export function AppProvider({ children }) {
     return { unit: list[idx % list.length], index: idx % list.length, total: list.length };
   }
 
-  async function advanceRotation(region, code) {
+  // 從 Firebase 取得最新輪派進度（失敗會丟出錯誤）
+  async function fetchRotationIndex() {
+    const v = await fbGetStrict('rotationIndex');
+    const obj = v || {};
+    setRotationIndex(obj);
+    return obj;
+  }
+
+  // 以 Firebase 上的最新進度為準往前推，避免舊畫面把進度蓋回去
+  async function advanceRotation(region, code, steps = 1) {
     const list = units.rotating?.[region]?.[code] || [];
     if (!list.length) return;
     const key = `${region}_${code}`;
-    const cur = rotationIndex[key] || 0;
-    const next = (cur + 1) % list.length;
+    const cur = Number(await fbGetStrict(`rotationIndex/${key}`)) || 0;
+    const next = (cur + steps) % list.length;
     setRotationIndex(prev => ({ ...prev, [key]: next }));
     await fbSet(`rotationIndex/${key}`, next);
   }
@@ -374,7 +384,7 @@ export function AppProvider({ children }) {
     currentUser, users, units, cases, rotationIndex, sheetsConfig, fbStatus, ready, pendingSyncCount,
     login, logout, addCase, updateCase, deleteCase,
     saveUsers, saveUnits, saveSheetsConfig, syncToSheets, fullSyncToSheets, exportCSV,
-    getCurrentRotUnit, advanceRotation, setRotIndex,
+    getCurrentRotUnit, advanceRotation, setRotIndex, fetchRotationIndex,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

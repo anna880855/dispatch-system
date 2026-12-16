@@ -156,7 +156,7 @@ function CodeRow({ row, index, region, units, getCurrentRotUnit, onChange, onRem
 }
 
 export default function BatchCase({ setPage }) {
-  const { currentUser, users, units, addCase, advanceRotation, getCurrentRotUnit } = useApp();
+  const { currentUser, users, units, addCase, advanceRotation, getCurrentRotUnit, rotationIndex, fetchRotationIndex } = useApp();
   const isManager = currentUser?.role === 'manager';
   const managers = users.filter(u => u.role === 'manager');
 
@@ -189,17 +189,35 @@ export default function BatchCase({ setPage }) {
     }
 
     setSaving(true);
+
+    // 送出前重新讀取 Firebase 上的最新輪派進度；若和畫面顯示的不同就停下來讓使用者確認
+    const rotKeys = [...new Set(rows.filter(r => r.isRotating && ROTATING_CODES.includes(r.codeType)).map(r => `${base.region}_${r.codeType}`))];
+    let work = {};
+    if (rotKeys.length) {
+      let fresh;
+      try { fresh = await fetchRotationIndex(); }
+      catch (e) { setMsg({ type: 'error', text: '無法讀取最新輪派進度，請確認網路連線後再送出' }); setSaving(false); return; }
+      const changed = rotKeys.filter(k => (fresh[k] || 0) !== (rotationIndex[k] || 0));
+      if (changed.length) {
+        setMsg({ type: 'error', text: '輪派進度已被其他人更新，畫面已改為目前輪到的單位，請確認後再按一次送出' });
+        setSaving(false); return;
+      }
+      work = { ...fresh };
+    }
+
     try {
       let totalCount = 0;
       for (const row of rows) {
         const isDA01 = row.codeType === 'DA01';
-        const rotInfo = row.isRotating && base.region && row.codeType ? getCurrentRotUnit(base.region, row.codeType) : null;
-
+        const rotTimes = isDA01 ? row.da01Count : 1;
         let unitsList = [];
         if (row.isRotating) {
-          unitsList = isDA01
-            ? getRotUnits(units, base.region, row.codeType, rotInfo?.index || 0, row.da01Count)
-            : rotInfo ? [rotInfo.unit] : [];
+          // 依剛讀到的最新進度決定單位；同一次送出有多列同碼別時依序往下
+          const key = `${base.region}_${row.codeType}`;
+          const len = (units.rotating?.[base.region]?.[row.codeType] || []).length;
+          const startIdx = len ? (work[key] || 0) % len : 0;
+          unitsList = getRotUnits(units, base.region, row.codeType, startIdx, rotTimes);
+          work[key] = startIdx + rotTimes;
         } else {
           unitsList = row.units.length > 0 ? row.units : row.unit ? [row.unit] : [''];
         }
@@ -217,8 +235,7 @@ export default function BatchCase({ setPage }) {
         }
 
         if (row.isRotating && ROTATING_CODES.includes(row.codeType)) {
-          const times = isDA01 ? row.da01Count : 1;
-          for (let i = 0; i < times; i++) await advanceRotation(base.region, row.codeType);
+          await advanceRotation(base.region, row.codeType, rotTimes);
         }
       }
 
