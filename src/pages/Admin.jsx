@@ -224,9 +224,9 @@ function RotatingTab() {
 }
 
 function RotationStatusTab() {
-  const { units, rotationIndex, setRotIndex, advanceRotation, fetchRotationIndex } = useApp();
+  const { units, rotationIndex, setRotIndex, advanceRotation, fetchRotationState } = useApp();
   // 開啟此頁時先讀取最新輪派進度
-  useEffect(() => { fetchRotationIndex().catch(() => {}); }, []);
+  useEffect(() => { fetchRotationState().catch(() => {}); }, []);
   const rows = REGIONS.flatMap(r => ROTATING_CODES.map(c => {
     const list = units.rotating?.[r]?.[c] || [];
     if (!list.length) return null;

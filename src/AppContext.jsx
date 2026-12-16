@@ -128,7 +128,7 @@ export function AppProvider({ children }) {
     if (ok) {
       const fbCases = await fbGet('cases');
       if (fbCases) setCases(objToArr(fbCases));
-      try { await fetchRotationIndex(); } catch (e) { /* 下次輪詢再試 */ }
+      try { await fetchRotationState(); } catch (e) { /* 下次輪詢再試 */ }
     }
     flushSyncQueue();
   }
@@ -290,20 +290,30 @@ export function AppProvider({ children }) {
     return { unit: list[idx % list.length], index: idx % list.length, total: list.length };
   }
 
-  // 從 Firebase 取得最新輪派進度（失敗會丟出錯誤）
-  async function fetchRotationIndex() {
-    const v = await fbGetStrict('rotationIndex');
-    const obj = v || {};
-    setRotationIndex(obj);
-    return obj;
+  // 從 Firebase 取得最新輪派名單與進度（失敗會丟出錯誤）
+  async function fetchRotationState() {
+    const [u, idx] = await Promise.all([fbGetStrict('units'), fbGetStrict('rotationIndex')]);
+    const freshUnits = u || units;
+    const freshIdx = idx || {};
+    if (u) setUnits(u);
+    setRotationIndex(freshIdx);
+    return { units: freshUnits, rotationIndex: freshIdx };
   }
 
-  // 以 Firebase 上的最新進度為準往前推，避免舊畫面把進度蓋回去
-  async function advanceRotation(region, code, steps = 1) {
-    const list = units.rotating?.[region]?.[code] || [];
-    if (!list.length) return;
+  // 讀取某區某碼別最新的輪派名單與進度
+  async function fetchRotationOf(region, code) {
     const key = `${region}_${code}`;
-    const cur = Number(await fbGetStrict(`rotationIndex/${key}`)) || 0;
+    const [list, idx] = await Promise.all([
+      fbGetStrict(`units/rotating/${region}/${code}`),
+      fbGetStrict(`rotationIndex/${key}`),
+    ]);
+    return { key, list: Array.isArray(list) ? list : objToArr(list), cur: Number(idx) || 0 };
+  }
+
+  // 以 Firebase 上的最新名單與進度為準往前推，避免舊畫面把進度蓋回去
+  async function advanceRotation(region, code, steps = 1) {
+    const { key, list, cur } = await fetchRotationOf(region, code);
+    if (!list.length) return;
     const next = (cur + steps) % list.length;
     setRotationIndex(prev => ({ ...prev, [key]: next }));
     await fbSet(`rotationIndex/${key}`, next);
@@ -313,10 +323,9 @@ export function AppProvider({ children }) {
   // 否則之後已經輪派過其他單位，自動退回會造成重複，改由管理員手動調整
   async function checkRotationRollback(c) {
     if (!c?.isRotating || !c.region || !c.codeType) return null;
-    const list = units.rotating?.[c.region]?.[c.codeType] || [];
+    const { key, list, cur: raw } = await fetchRotationOf(c.region, c.codeType);
     if (!list.length) return null;
-    const key = `${c.region}_${c.codeType}`;
-    const cur = (Number(await fbGetStrict(`rotationIndex/${key}`)) || 0) % list.length;
+    const cur = raw % list.length;
     const prev = (cur - 1 + list.length) % list.length;
     return { key, canRollback: list[prev] === c.unit, prevIdx: prev, total: list.length, curUnit: list[cur] };
   }
@@ -396,7 +405,7 @@ export function AppProvider({ children }) {
     currentUser, users, units, cases, rotationIndex, sheetsConfig, fbStatus, ready, pendingSyncCount,
     login, logout, addCase, updateCase, deleteCase,
     saveUsers, saveUnits, saveSheetsConfig, syncToSheets, fullSyncToSheets, exportCSV,
-    getCurrentRotUnit, advanceRotation, setRotIndex, fetchRotationIndex, checkRotationRollback,
+    getCurrentRotUnit, advanceRotation, setRotIndex, fetchRotationState, checkRotationRollback,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

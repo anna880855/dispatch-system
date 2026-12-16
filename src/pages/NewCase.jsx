@@ -160,7 +160,7 @@ function CodeRow({ row, index, total, region, units, getCurrentRotUnit, onChange
 }
 
 export default function NewCase({ setPage }) {
-  const { currentUser, users, units, addCase, advanceRotation, getCurrentRotUnit, rotationIndex, fetchRotationIndex } = useApp();
+  const { currentUser, users, units, addCase, advanceRotation, getCurrentRotUnit, rotationIndex, fetchRotationState } = useApp();
   const isManager = currentUser?.role === 'manager';
   const managers = users.filter(u => u.role === 'manager');
 
@@ -212,16 +212,20 @@ export default function NewCase({ setPage }) {
     // 送出前重新讀取 Firebase 上的最新輪派進度；若和畫面顯示的不同就停下來讓使用者確認
     const rotKeys = [...new Set(rows.filter(r => r.isRotating && ROTATING_CODES.includes(r.codeType)).map(r => `${base.region}_${r.codeType}`))];
     let work = {};
+    let rotUnits = units;
     if (rotKeys.length) {
       let fresh;
-      try { fresh = await fetchRotationIndex(); }
-      catch (e) { setMsg({ type: 'error', text: '無法讀取最新輪派進度，請確認網路連線後再送出' }); setSaving(false); return; }
-      const changed = rotKeys.filter(k => (fresh[k] || 0) !== (rotationIndex[k] || 0));
+      try { fresh = await fetchRotationState(); }
+      catch (e) { setMsg({ type: 'error', text: '無法讀取最新輪派名單與進度，請確認網路連線後再送出' }); setSaving(false); return; }
+      const listOf = (u, k) => { const [rg, cd] = k.split('_'); return JSON.stringify(u.rotating?.[rg]?.[cd] || []); };
+      const changed = rotKeys.filter(k =>
+        (fresh.rotationIndex[k] || 0) !== (rotationIndex[k] || 0) || listOf(fresh.units, k) !== listOf(units, k));
       if (changed.length) {
-        setMsg({ type: 'error', text: '輪派進度已被其他人更新，畫面已改為目前輪到的單位，請確認後再按一次送出' });
+        setMsg({ type: 'error', text: '輪派名單或進度已被更新，畫面已改為目前輪到的單位，請確認後再按一次送出' });
         setSaving(false); return;
       }
-      work = { ...fresh };
+      work = { ...fresh.rotationIndex };
+      rotUnits = fresh.units;
     }
 
     try {
@@ -233,9 +237,9 @@ export default function NewCase({ setPage }) {
         if (row.isRotating) {
           // 依剛讀到的最新進度決定單位；同一次送出有多列同碼別時依序往下
           const key = `${base.region}_${row.codeType}`;
-          const len = (units.rotating?.[base.region]?.[row.codeType] || []).length;
+          const len = (rotUnits.rotating?.[base.region]?.[row.codeType] || []).length;
           const startIdx = len ? (work[key] || 0) % len : 0;
-          unitsList = getRotUnits(units, base.region, row.codeType, startIdx, rotTimes);
+          unitsList = getRotUnits(rotUnits, base.region, row.codeType, startIdx, rotTimes);
           work[key] = startIdx + rotTimes;
         } else {
           unitsList = row.units.length > 0 ? row.units : row.unit ? [row.unit] : [''];
