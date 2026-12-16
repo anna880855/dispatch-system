@@ -309,6 +309,18 @@ export function AppProvider({ children }) {
     await fbSet(`rotationIndex/${key}`, next);
   }
 
+  // 刪除輪派案時判斷能否退回進度：只有這筆是「最近一次輪派到的單位」才退回，
+  // 否則之後已經輪派過其他單位，自動退回會造成重複，改由管理員手動調整
+  async function checkRotationRollback(c) {
+    if (!c?.isRotating || !c.region || !c.codeType) return null;
+    const list = units.rotating?.[c.region]?.[c.codeType] || [];
+    if (!list.length) return null;
+    const key = `${c.region}_${c.codeType}`;
+    const cur = (Number(await fbGetStrict(`rotationIndex/${key}`)) || 0) % list.length;
+    const prev = (cur - 1 + list.length) % list.length;
+    return { key, canRollback: list[prev] === c.unit, prevIdx: prev, total: list.length, curUnit: list[cur] };
+  }
+
   async function setRotIndex(key, idx) {
     setRotationIndex(prev => ({ ...prev, [key]: idx }));
     await fbSet(`rotationIndex/${key}`, idx);
@@ -384,7 +396,7 @@ export function AppProvider({ children }) {
     currentUser, users, units, cases, rotationIndex, sheetsConfig, fbStatus, ready, pendingSyncCount,
     login, logout, addCase, updateCase, deleteCase,
     saveUsers, saveUnits, saveSheetsConfig, syncToSheets, fullSyncToSheets, exportCSV,
-    getCurrentRotUnit, advanceRotation, setRotIndex, fetchRotationIndex,
+    getCurrentRotUnit, advanceRotation, setRotIndex, fetchRotationIndex, checkRotationRollback,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

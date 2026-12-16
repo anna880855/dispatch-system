@@ -93,7 +93,7 @@ function EditForm({ c, onSave, onCancel }) {
 }
 
 export default function CasesList() {
-  const { currentUser, cases, updateCase, deleteCase } = useApp();
+  const { currentUser, cases, updateCase, deleteCase, checkRotationRollback, setRotIndex } = useApp();
   const [filter, setFilter] = useState({ region: '', codeType: '', month: '', search: '' });
   const [editingId, setEditingId] = useState(null);
   const t = today();
@@ -110,8 +110,21 @@ export default function CasesList() {
   function cf(k, v) { setFilter(f => ({ ...f, [k]: v })); }
 
   async function handleDelete(id) {
-    if (!window.confirm('確定要刪除這筆派案紀錄？此操作無法復原。')) return;
+    const c = cases.find(x => x.id === id);
+    let rb = null;
+    if (c?.isRotating) {
+      try { rb = await checkRotationRollback(c); }
+      catch (e) { window.alert('無法讀取最新輪派進度，請確認網路連線後再刪除'); return; }
+    }
+    let text = '確定要刪除這筆派案紀錄？此操作無法復原。';
+    if (rb?.canRollback) {
+      text = `此筆為輪派案。刪除後，輪派進度會退回第 ${rb.prevIdx + 1} 號「${c.unit}」。\n\n確定要刪除？此操作無法復原。`;
+    } else if (rb) {
+      text = `此筆為輪派案，但之後已經輪派過其他單位（目前輪到「${rb.curUnit}」），進度不會自動退回，請至管理後台手動調整。\n交通車派多間時，請從最後一間開始刪除，進度才會逐一退回。\n\n確定要刪除？此操作無法復原。`;
+    }
+    if (!window.confirm(text)) return;
     await deleteCase(id);
+    if (rb?.canRollback) await setRotIndex(rb.key, rb.prevIdx);
   }
 
   async function handleSave(form) {
